@@ -83,6 +83,11 @@ class fontConfig {
     private final String CONFIG_NAME_UPDATED = CONFIG_NAME + ".out";
     
     private final String FONT_WEIGHT_DEFAULT = "normal";
+
+    // metanorma-pdfa#129: per-family Regular presence, populated by
+    // setFontManifest's pre-pass and consumed by the family-aware weight
+    // resolution (Medium -> 500 when the family ships a Regular).
+    private final Map<String, Boolean> familyHasRegular = new HashMap<>();
     
     private final Document FOPconfigXML;
 
@@ -171,7 +176,7 @@ class fontConfig {
             // ITC Stone Sans families) registers it at 400, since it IS the
             // family's normal face (the FOP exact-weight match would
             // otherwise skip the family for normal text entirely).
-            Map<String, Boolean> familyHasRegular = new HashMap<>();
+            familyHasRegular.clear();
             for (Map.Entry<String, Object> probe : obj.entrySet()) {
                 String fam = getFontDefaultProperties(probe.getKey()).getName();
                 boolean has = familyHasRegular.getOrDefault(fam, Boolean.FALSE);
