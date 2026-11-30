@@ -165,7 +165,25 @@ class fontConfig {
                 obj = yaml.load(new FileInputStream(fFontManifest));
                 //DEBUG
                 //System.out.println(obj);
-                for (Map.Entry<String, Object> entry : obj.entrySet()) {
+                // metanorma-pdfa#129: resolve the Medium weight per family. A
+            // family that also ships a Regular face keeps Medium at its true
+            // 500; a family whose lightest cut is Medium (no Regular — the
+            // ITC Stone Sans families) registers it at 400, since it IS the
+            // family's normal face (the FOP exact-weight match would
+            // otherwise skip the family for normal text entirely).
+            Map<String, Boolean> familyHasRegular = new HashMap<>();
+            for (Map.Entry<String, Object> probe : obj.entrySet()) {
+                String fam = getFontDefaultProperties(probe.getKey()).getName();
+                boolean has = familyHasRegular.getOrDefault(fam, Boolean.FALSE);
+                for (String styleKey : ((Map<String, Object>) probe.getValue()).keySet()) {
+                    String s = styleKey.toLowerCase();
+                    if (s.equals("regular") || s.equals("normal")) {
+                        has = true;
+                    }
+                }
+                familyHasRegular.put(fam, has);
+            }
+            for (Map.Entry<String, Object> entry : obj.entrySet()) {
 
                     String entryFontName = entry.getKey();
                     
@@ -186,7 +204,9 @@ class fontConfig {
                     for (Map.Entry<String, Object> fontEntry : fontEntries.entrySet()) {
                     
                         // Regular, Bold Italic, etc.
-                        Map<String,String> fontStyles = getFontStyles(fontEntry.getKey());
+                        boolean famHasRegular = familyHasRegular.getOrDefault(
+                                getFontDefaultProperties(entryFontName).getName(), Boolean.FALSE);
+                        Map<String,String> fontStyles = getFontStyles(fontEntry.getKey(), famHasRegular);
                         
                         fopFontTripletVariant1.setWeight(fontStyles.get("weight"));
                         fopFontTripletVariant1.setStyle(fontStyles.get("style"));
@@ -379,6 +399,10 @@ class fontConfig {
         }
     }
     public Map<String,String> getFontStyles(String style) {
+        return getFontStyles(style, false);
+    }
+
+    public Map<String,String> getFontStyles(String style, boolean familyHasRegular) {
         Map<String,String> fontstyle = new HashMap<>();
         
         String fontWeight = FONT_WEIGHT_DEFAULT; // default value
@@ -430,6 +454,10 @@ class fontConfig {
     }
     
     private String getFontWeight(String fontStyle_weight) {
+        return getFontWeight(fontStyle_weight, false);
+    }
+
+    private String getFontWeight(String fontStyle_weight, boolean familyHasRegular) {
         String fontWeight = "";
         switch (fontStyle_weight.toLowerCase())  {
             case ("heavy"):
@@ -455,7 +483,10 @@ class fontConfig {
                 // weights first and falls through the substitution chain), so
                 // the body renders in the next family. At 400 the Medium file
                 // is the family's normal face, which is what the style means.
-                fontWeight = FONT_WEIGHT_DEFAULT;
+                // When the family DOES ship a Regular face, Medium keeps its
+                // true 500 so intermediate-weight requests resolve (the
+                // Source Sans 3 substitution in metanorma-pdfa#129).
+                fontWeight = familyHasRegular ? "500" : FONT_WEIGHT_DEFAULT;
                 break;
             case ("light"):
                 fontWeight = "300";
@@ -489,7 +520,9 @@ class fontConfig {
         String fontName_lc = font.toLowerCase();
         if (fontName_lc.contains(" ")) {
             fontWeight = fontName_lc.substring(fontName_lc.lastIndexOf(" ") + 1);
-            fontWeight = getFontWeight(fontWeight);
+            String strippedFamily = fontName.substring(0, fontName.lastIndexOf(" "));
+            fontWeight = getFontWeight(fontWeight,
+                    familyHasRegular.getOrDefault(strippedFamily, Boolean.FALSE));
             if (!fontWeight.isEmpty()){
                 fontName = fontName.substring(0, fontName.lastIndexOf(" "));
             }
