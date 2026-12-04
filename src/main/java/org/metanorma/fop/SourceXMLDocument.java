@@ -7,6 +7,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -176,7 +177,7 @@ public class SourceXMLDocument {
 
     public List<String> getDocumentFonts(fontConfig fontcfg) {
 
-        List<String> documentFontList = new ArrayList<>();
+        DocumentFontList documentFontList = new DocumentFontList();
 
         if(!xmlFO.isEmpty()) {
             try {
@@ -196,11 +197,11 @@ public class SourceXMLDocument {
                         try {
                             Attr attr = (Attr) nList.item(i);
                             for (String fname: attr.getNodeValue().split(",")) {
-                                addFontName(documentFontList, fname);
+                                documentFontList.add(attr.getNodeValue(), fname);
                             }
                             if (attr.getOwnerElement().getNodeName().equals("fo:root")) {
                                 // Get all fo:root fonts except the first one
-                                mainAdditionalFonts = documentFontList.stream()
+                                mainAdditionalFonts = documentFontList.names().stream()
                                         .skip(1)
                                         .collect(Collectors.toList());
                             }
@@ -219,7 +220,7 @@ public class SourceXMLDocument {
                                 attrText = attrText.substring(0, attrText.indexOf(";")).trim();
                             }
                             for (String fname: attrText.split(",")) {
-                                addFontName(documentFontList, fname);
+                                documentFontList.add(attr.getNodeValue(), fname);
                             }
                         } catch (Exception ex) {}
                     }
@@ -255,7 +256,7 @@ public class SourceXMLDocument {
                                         
                                         String attrText = textCSS.substring(0, pos_end).trim();
                                         for (String fname : attrText.split(",")) {
-                                            addFontName(documentFontList, fname);
+                                            documentFontList.add(attrText, fname);
                                         }
                                     }
                                 }
@@ -264,8 +265,9 @@ public class SourceXMLDocument {
                             //Experimental feature
                         }
                     }
-                    if (!documentFontList.isEmpty()) {
-                        mainFont = documentFontList.get(0);
+                    documentFontList.warnOfBlankDeclarations();
+                    if (!documentFontList.names().isEmpty()) {
+                        mainFont = documentFontList.names().get(0);
                     }
                 } catch (XPathExpressionException ex) {
                     logger.info(ex.toString());
@@ -275,17 +277,42 @@ public class SourceXMLDocument {
             }
         }
 
-        return documentFontList;
+        return documentFontList.names();
     }
 
-    // A blank comes out of the split when the value is empty (font-family=""),
-    // holds an empty quoted name, or ends with a comma. It names no font, and
-    // registered as one it ends the render in FOP with "font-triplet without
-    // name" (metanorma-pdfa#134).
-    private static void addFontName(List<String> documentFontList, String fname) {
-        fname = fname.trim().replace("'", "").replace("\"", "");
-        if (!fname.isEmpty() && !documentFontList.contains(fname)) {
-            documentFontList.add(fname);
+    // The font families a document names, and the declarations that name none.
+    // A blank comes out of a font-family value that is empty or holds an empty
+    // quoted name. It names no font, and registered as one it ends the render
+    // in FOP with "font-triplet without name".
+    private static final class DocumentFontList {
+
+        private static final String BLANK_FONT_NAME_WARNING =
+                "WARNING: blank font name ignored, %1$d occurrence%2$s: font-family value '%3$s'";
+
+        private final List<String> names = new ArrayList<>();
+        private final Map<String, Integer> blankDeclarations = new LinkedHashMap<>();
+
+        void add(String declaration, String name) {
+            name = name.trim().replace("'", "").replace("\"", "");
+            if (name.isEmpty()) {
+                blankDeclarations.merge(declaration.trim(), 1, Integer::sum);
+                return;
+            }
+            if (!names.contains(name)) {
+                names.add(name);
+            }
+        }
+
+        List<String> names() {
+            return names;
+        }
+
+        // One warning per distinct declaration: a document can carry the same
+        // empty declaration on every span.
+        void warnOfBlankDeclarations() {
+            blankDeclarations.forEach((declaration, occurrences) ->
+                    logger.warning(String.format(BLANK_FONT_NAME_WARNING,
+                            occurrences, occurrences == 1 ? "" : "s", declaration)));
         }
     }
     
