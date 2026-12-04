@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import org.apache.commons.cli.ParseException;
 
 import org.junit.Rule;
 import org.junit.Test;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.contrib.java.lang.system.EnvironmentVariables;
@@ -74,6 +76,24 @@ public class SourceXMLDocumentTests {
         
         assertTrue(fonts.size() == 16);
         assertTrue(fonts.get(1).equals("STIX Two Math"));
+    }
+
+    @Test
+    public void testGetDocumentFontsSkipsBlankNames() {
+        // metanorma-pdfa#134: a blank name, registered as a font, ends the
+        // render in FOP with "font-triplet without name".
+        String fo = "<fo:root xmlns:fo=\"http://www.w3.org/1999/XSL/Format\" font-family=\"\">"
+                + "<fo:block font-family=\"'', serif\">a</fo:block>"
+                + "<fo:block style=\"font-family: ; font-size:10pt\">b</fo:block>"
+                + "<fo:block font-family=\"Noto Sans,\">c</fo:block>"
+                + "<style type=\"text/css\">.x { font-family: '' }</style>"
+                + "</fo:root>";
+        SourceXMLDocument sourceXMLDocument = new SourceXMLDocument("<doc/>");
+        sourceXMLDocument.setXMLFO(fo);
+
+        List<String> fonts = sourceXMLDocument.getDocumentFonts();
+
+        assertEquals(Arrays.asList("serif", "Noto Sans"), fonts);
     }
 
     @Test
