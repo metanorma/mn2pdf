@@ -196,11 +196,7 @@ public class SourceXMLDocument {
                         try {
                             Attr attr = (Attr) nList.item(i);
                             for (String fname: attr.getNodeValue().split(",")) {
-                                fname = fname.trim().replace("'","")
-                                        .replace("\"","");
-                                if (!documentFontList.contains(fname)) {
-                                    documentFontList.add(fname);
-                                }
+                                addFontName(documentFontList, fname);
                             }
                             if (attr.getOwnerElement().getNodeName().equals("fo:root")) {
                                 // Get all fo:root fonts except the first one
@@ -223,11 +219,7 @@ public class SourceXMLDocument {
                                 attrText = attrText.substring(0, attrText.indexOf(";")).trim();
                             }
                             for (String fname: attrText.split(",")) {
-                                fname = fname.trim().replace("'","")
-                                        .replace("\"","");
-                                if (!documentFontList.contains(fname)) {
-                                    documentFontList.add(fname);
-                                }
+                                addFontName(documentFontList, fname);
                             }
                         } catch (Exception ex) {}
                     }
@@ -263,15 +255,7 @@ public class SourceXMLDocument {
                                         
                                         String attrText = textCSS.substring(0, pos_end).trim();
                                         for (String fname : attrText.split(",")) {
-                                            fname = fname.trim().replace("'", "")
-                                                    .replace("\"", "");
-
-                                            if (!documentFontList.contains(fname)) {
-                                                //if (fontcfg != null && fontcfg.hasFontFamily(fname)) {
-                                                    documentFontList.add(fname);
-                                                    //break;
-                                                //}
-                                            }
+                                            addFontName(documentFontList, fname);
                                         }
                                     }
                                 }
@@ -292,6 +276,17 @@ public class SourceXMLDocument {
         }
 
         return documentFontList;
+    }
+
+    // A blank comes out of the split when the value is empty (font-family=""),
+    // holds an empty quoted name, or ends with a comma. It names no font, and
+    // registered as one it ends the render in FOP with "font-triplet without
+    // name" (metanorma-pdfa#134).
+    private static void addFontName(List<String> documentFontList, String fname) {
+        fname = fname.trim().replace("'", "").replace("\"", "");
+        if (!fname.isEmpty() && !documentFontList.contains(fname)) {
+            documentFontList.add(fname);
+        }
     }
     
     public String getImageFilePath()  {
