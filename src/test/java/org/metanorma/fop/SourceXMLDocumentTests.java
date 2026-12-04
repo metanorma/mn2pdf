@@ -9,8 +9,13 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import javax.xml.transform.TransformerException;
 import org.apache.commons.cli.ParseException;
+import org.metanorma.utils.LoggerHelper;
 
 import org.junit.Rule;
 import org.junit.Test;
@@ -94,6 +99,49 @@ public class SourceXMLDocumentTests {
         List<String> fonts = sourceXMLDocument.getDocumentFonts();
 
         assertEquals(Arrays.asList("serif", "Noto Sans"), fonts);
+    }
+
+    @Test
+    public void testGetDocumentFontsWarnsOfBlankNames() {
+        // The same empty declaration on several elements is reported once,
+        // with the declaration the user can look for in the presentation XML.
+        String fo = "<fo:root xmlns:fo=\"http://www.w3.org/1999/XSL/Format\">"
+                + "<fo:block style=\";font-family:\">a</fo:block>"
+                + "<fo:block style=\";font-family:\">b</fo:block>"
+                + "<fo:block font-family=\"'', Noto Sans\">c</fo:block>"
+                + "</fo:root>";
+        SourceXMLDocument sourceXMLDocument = new SourceXMLDocument("<doc/>");
+        sourceXMLDocument.setXMLFO(fo);
+
+        List<String> warnings = new ArrayList<>();
+        Handler warningHandler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel() == Level.WARNING) {
+                    warnings.add(record.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger logger = Logger.getLogger(LoggerHelper.LOGGER_NAME);
+        logger.addHandler(warningHandler);
+        List<String> fonts;
+        try {
+            fonts = sourceXMLDocument.getDocumentFonts();
+        } finally {
+            logger.removeHandler(warningHandler);
+        }
+
+        assertEquals(Arrays.asList("Noto Sans"), fonts);
+        assertEquals(Arrays.asList(
+                "WARNING: blank font name ignored, 1 occurrence: font-family value ''', Noto Sans'",
+                "WARNING: blank font name ignored, 2 occurrences: font-family value ';font-family:'"),
+                warnings);
     }
 
     @Test
