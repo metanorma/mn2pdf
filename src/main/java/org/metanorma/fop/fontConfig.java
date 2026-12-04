@@ -154,12 +154,17 @@ class fontConfig {
     public void setFontManifest(File fFontManifest) {
 
         this.fFontManifest = fFontManifest;
-        /* Example expected format:
+        /* Example expected format (weight: optional, see getManifestWeight):
         Cambria:
-            Regular:
+          Regular:
+            full_name: Cambria
+            paths:
             - "/Users/user/.fontist/fonts/CAMBRIA.TTC"
+            weight: 400
         Cambria Math:
-            Regular:
+          Regular:
+            full_name: Cambria Math
+            paths:
             - "/Users/user/.fontist/fonts/CAMBRIA.TTC"
         */
 
@@ -180,9 +185,8 @@ class fontConfig {
             for (Map.Entry<String, Object> probe : obj.entrySet()) {
                 String fam = getFontDefaultProperties(probe.getKey()).getName();
                 boolean has = familyHasRegular.getOrDefault(fam, Boolean.FALSE);
-                for (String styleKey : ((Map<String, Object>) probe.getValue()).keySet()) {
-                    String s = styleKey.toLowerCase();
-                    if (s.equals("regular") || s.equals("normal")) {
+                for (Map.Entry<String, Object> styleEntry : ((Map<String, Object>) probe.getValue()).entrySet()) {
+                    if (isFamilyRegularFace(styleEntry)) {
                         has = true;
                     }
                 }
@@ -202,29 +206,42 @@ class fontConfig {
                     if (!(fopFontTripletDefault.getName().equals(entryFontName)) || !(fopFontTripletDefault.getWeight().equals(FONT_WEIGHT_DEFAULT))) {
                         fopFontTripletVariant2 = fopFontTripletDefault;
                     }
-                    
-                    
+                    String fopFontTripletVariant2Weight = (fopFontTripletVariant2 == null) ? null : fopFontTripletVariant2.getWeight();
+
+
                     Map<String, Object> fontEntries = (Map<String, Object>) entry.getValue();
-                    
+
+                    // metanorma#789: an entry may carry its cut's numeric weight. A family
+                    // that is really a cut named as its own family ("Arial Black", "Work
+                    // Sans Medium") is addressed by name at normal weight, so the number
+                    // goes to the weight-addressed triplet only: variant 2 here, and
+                    // variant 1 for a plain family name.
+                    boolean cutNamedEntry = (fopFontTripletVariant2 != null) || isCutNamedEntry(fontEntries);
+
                     for (Map.Entry<String, Object> fontEntry : fontEntries.entrySet()) {
                     
                         // Regular, Bold Italic, etc.
                         boolean famHasRegular = familyHasRegular.getOrDefault(
                                 getFontDefaultProperties(entryFontName).getName(), Boolean.FALSE);
                         Map<String,String> fontStyles = getFontStyles(fontEntry.getKey(), famHasRegular);
-                        
-                        fopFontTripletVariant1.setWeight(fontStyles.get("weight"));
+
+                        Map<String, Object> fontNamePathsEntries = (Map<String, Object>) fontEntry.getValue();
+
+                        Integer manifestWeight = getManifestWeight(fontNamePathsEntries);
+
+                        fopFontTripletVariant1.setWeight(cutNamedEntry
+                                ? fontStyles.get("weight")
+                                : manifestTripletWeight(manifestWeight, fontStyles.get("weight"), entryFontName));
                         fopFontTripletVariant1.setStyle(fontStyles.get("style"));
-                        
+
                         List<FOPFontTriplet> fontVariants = new ArrayList<>();
                         fontVariants.add(fopFontTripletVariant1);
                         if (fopFontTripletVariant2 != null) {
                             fopFontTripletVariant2.setStyle(fontStyles.get("style"));
+                            fopFontTripletVariant2.setWeight(manifestTripletWeight(manifestWeight, fopFontTripletVariant2Weight, fopFontTripletVariant2.getName()));
                             fontVariants.add(fopFontTripletVariant2);
                         }
-                        
-                        Map<String, Object> fontNamePathsEntries = (Map<String, Object>) fontEntry.getValue();
-                        
+
                         String fontFullName = (String) fontNamePathsEntries.get("full_name");
  
                         //for(String fontPath : (List<String>)fontEntry.getValue()) {
@@ -403,6 +420,86 @@ class fontConfig {
             return false;
         }
     }
+
+    // metanorma#789: the manifest may carry the cut's weight as fontist
+    // resolved it (an Integer for YAML, a quoted number in a hand-written
+    // file). Null when the entry has none — a manifest from before that
+    // change, or mn2pdf run on its own — which leaves the style-name
+    // derivation in charge exactly as before.
+    private Integer getManifestWeight(Object styleEntryValue) {
+        if (!(styleEntryValue instanceof Map)) {
+            return null;
+        }
+        Object weight = ((Map<String, Object>) styleEntryValue).get("weight");
+        if (weight instanceof Number) {
+            return ((Number) weight).intValue();
+        }
+        if (weight instanceof String) {
+            try {
+                return Integer.valueOf(((String) weight).trim());
+            } catch (NumberFormatException ex) {
+                // not a number: not a weight
+            }
+        }
+        return null;
+    }
+
+    // The weight a triplet registers at: the manifest's number when the entry
+    // carries one, else the value derived from the name. 400 and 700 are
+    // spelled the way the rest of the configuration spells them ("normal",
+    // "bold"): FOPFont.contains() and the substitution suffix lookup compare
+    // the string, and a manifest Bold must find the stock entry it updates.
+    //
+    // metanorma-pdfa#129 stays in force: a 500 cut in a family with no 400
+    // face is the family's normal face — at 500 FOP skips the family for
+    // normal-weight text — so it registers at 400, as the name path does for
+    // Medium. A family that ships a 400 face keeps the cut at its true 500.
+    private String manifestTripletWeight(Integer manifestWeight, String nameDerived, String family) {
+        if (manifestWeight == null) {
+            return nameDerived;
+        }
+        if (manifestWeight == 400) {
+            return FONT_WEIGHT_DEFAULT;
+        }
+        if (manifestWeight == 700) {
+            return "bold";
+        }
+        if (manifestWeight == 500 && !familyHasRegular.getOrDefault(family, Boolean.FALSE)) {
+            return FONT_WEIGHT_DEFAULT;
+        }
+        return String.valueOf(manifestWeight);
+    }
+
+    // True when the style entry is the family's normal face: a Regular or
+    // Normal style or, when the entry carries its number, a cut at 400
+    // whatever its style is called (a family can ship Book at 400 and Medium
+    // at 500 — the Medium must then keep its 500).
+    private boolean isFamilyRegularFace(Map.Entry<String, Object> styleEntry) {
+        Integer weight = getManifestWeight(styleEntry.getValue());
+        if (weight != null) {
+            return weight == 400;
+        }
+        String style = styleEntry.getKey().toLowerCase();
+        return style.equals("regular") || style.equals("normal");
+    }
+
+    // True for a family that is a cut named as its own family — the
+    // style-linking sub-families fontist reports ("Arial Black", "Calibri
+    // Semilight", "Foo Demi"): its own Regular face is not a 400 cut, so the
+    // weight is in the family name and documents address the cut by that name
+    // at normal weight. Replacing that registration with the number would
+    // leave the name without a 400 face (see metanorma-pdfa#129).
+    private boolean isCutNamedEntry(Map<String, Object> fontEntries) {
+        for (Map.Entry<String, Object> styleEntry : fontEntries.entrySet()) {
+            String style = styleEntry.getKey().toLowerCase();
+            Integer weight = getManifestWeight(styleEntry.getValue());
+            if ((style.equals("regular") || style.equals("normal")) && weight != null && weight != 400) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Map<String,String> getFontStyles(String style) {
         return getFontStyles(style, false);
     }

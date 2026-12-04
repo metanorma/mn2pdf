@@ -3,13 +3,21 @@ package org.metanorma.fop;
 import org.metanorma.fop.fonts.FOPFont;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import javax.xml.parsers.ParserConfigurationException;
 import org.apache.commons.cli.ParseException;
 
+import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.contrib.java.lang.system.EnvironmentVariables;
@@ -27,6 +35,9 @@ public class fontConfigTests {
     
     @Rule
     public final SystemErrRule systemErrRule = new SystemErrRule().enableLog();
+
+    @Rule
+    public final TemporaryFolder tempFolder = new TemporaryFolder();
 
     @Rule
     public final EnvironmentVariables envVarRule = new EnvironmentVariables();
@@ -96,6 +107,118 @@ public class fontConfigTests {
         Map<String,String> tc9 = fontcfg.getFontStyles("LightItalic");
         assertTrue(tc9.get("weight").equals("300"));
         assertTrue(tc9.get("style").equals("italic"));
+    }
+
+    // metanorma#789 / mn2pdf#476: a manifest entry's numeric weight, when
+    // present, is what its FOPFontTriplet registers at; the style name only
+    // decides when the key is absent. CI installs Calibri through fontist
+    // (.github/mscorefonts.yml) under a layout that differs per platform, so
+    // the file is located rather than hardcoded (the stock manifest.yml paths
+    // exist nowhere).
+    @Test
+    public void testManifestNumericWeight() throws Exception {
+        Path font = findFontistFont("calibri.ttf");
+        Assume.assumeTrue("fontist Calibri not installed: the manifest weight test needs a loadable font", font != null);
+
+        String path = font.toAbsolutePath().toString().replace("\\", "/");
+        File manifest = tempFolder.newFile("manifest-weights.yml");
+        Files.write(manifest.toPath(), (
+                "Probe Weighted Family:\n"
+              + "  Regular:\n"                                  // no weight key: the style name decides, as before
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "  Book:\n"                                      // weight: 500, and the family has a 400 face
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 500\n"
+              + "Probe Nameonly Family:\n"                       // control: the same style name without the key
+              + "  Book:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "Probe Medium Beside Regular Family:\n"          // pdfa#129: a 400 face exists, Medium keeps its 500
+              + "  Regular:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 400\n"
+              + "  Medium:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 500\n"
+              + "Probe Medium Alone Family:\n"                   // pdfa#129: no 400 face, Medium is the normal face
+              + "  Medium:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 500\n"
+              + "Probe Cut Black:\n"                              // a cut named as its own family: addressed by name at normal
+              + "  Regular:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 900\n"
+              + "Probe Cut Demi:\n"                               // the same, with a weight word the name table does not know
+              + "  Regular:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 600\n"
+        ).getBytes(StandardCharsets.UTF_8));
+
+        fontConfig fontcfg = new fontConfig();
+        try {
+            fontcfg.setFontManifest(manifest);
+
+            assertManifestTriplet("Probe Weighted Family", "normal", "normal");
+            assertManifestTriplet("Probe Weighted Family", "500", "normal");
+            assertManifestTriplet("Probe Nameonly Family", "normal", "normal");
+            assertNoManifestTriplet("Probe Nameonly Family", "500", "normal");
+            assertManifestTriplet("Probe Medium Beside Regular Family", "normal", "normal");
+            assertManifestTriplet("Probe Medium Beside Regular Family", "500", "normal");
+            assertManifestTriplet("Probe Medium Alone Family", "normal", "normal");
+            assertNoManifestTriplet("Probe Medium Alone Family", "500", "normal");
+            assertManifestTriplet("Probe Cut Black", "normal", "normal");
+            assertManifestTriplet("Probe Cut", "900", "normal");
+            assertManifestTriplet("Probe Cut Demi", "normal", "normal");
+            assertNoManifestTriplet("Probe Cut Demi", "600", "normal");
+        } finally {
+            // fopFonts is static and shared by every test in this JVM
+            fontConfig.fopFonts.removeIf(f -> f.getName().startsWith("Probe "));
+        }
+    }
+
+    private static void assertManifestTriplet(String name, String weight, String style) {
+        assertTrue("manifest font triplet " + name + "/" + weight + "/" + style + " is not registered",
+                hasManifestTriplet(name, weight, style));
+    }
+
+    private static void assertNoManifestTriplet(String name, String weight, String style) {
+        assertFalse("manifest font triplet " + name + "/" + weight + "/" + style + " must not be registered",
+                hasManifestTriplet(name, weight, style));
+    }
+
+    private static boolean hasManifestTriplet(String name, String weight, String style) {
+        return fontConfig.fopFonts.stream()
+                .filter(f -> f.getSource().equals("manifest"))
+                .flatMap(f -> f.getFont_triplet().stream())
+                .anyMatch(t -> t.getName().equals(name)
+                        && t.getWeight().equals(weight)
+                        && t.getStyle().equals(style));
+    }
+
+    private static Path findFontistFont(String filename) throws IOException {
+        Path fonts = Paths.get(System.getProperty("user.home"), ".fontist", "fonts");
+        if (!Files.isDirectory(fonts)) {
+            return null;
+        }
+        try (Stream<Path> walk = Files.walk(fonts)) {
+            return walk.filter(p -> p.getFileName().toString().equalsIgnoreCase(filename))
+                    .findFirst().orElse(null);
+        }
     }
 
 }
