@@ -244,108 +244,86 @@ class fontConfig {
 
                         String fontFullName = (String) fontNamePathsEntries.get("full_name");
  
-                        //for(String fontPath : (List<String>)fontEntry.getValue()) {
-                        for(String fontPath : (List<String>)fontNamePathsEntries.get("paths")) {
+                        // mn2pdf 2.81: one loadable file per style, the first
+                        // the manifest lists; duplicate copies of the same cut
+                        // (Office bundles, system font directories) are not
+                        // registered, so the substitution machinery sees one
+                        // triplet per style.
+                        String fontPath_ = firstLoadablePath(
+                                fontNamePathsEntries, fontFullName,
+                                entryFontName, fontEntry.getKey());
+                        if (fontPath_ == null) {
+                            continue;
+                        }
 
-                            if (fontPath.toLowerCase().contains("variablefont") || fontPath.toLowerCase().contains("wght")) {
-                                logger.log(Level.WARNING, "WARNING: font ''{0}'' from the 'fontist' manifest file is the 'variable font' and doesn''t supported by Apache FOP!", fontPath);
-                                continue;
-                            }
+                        for (FOPFontTriplet fontVariant : fontVariants) {
+                            final String fontName = fontVariant.getName();
+                            final String fontWeight = fontVariant.getWeight();
+                            final String fontStyle = fontVariant.getStyle();
 
-                            String fontPath__ = Util.fixFontPath(fontPath);
-                            File fontFile = new File(fontPath__);
+                            List<FOPFont> fopFontsByNameWeightStyle = fopFonts.stream()
+                                .filter(fopFont -> fopFont.contains(fontName, fontWeight, fontStyle))
+                                .collect(Collectors.toList());
 
-                            if (!fontFile.exists()) {
-                                logger.log(Level.WARNING, "WARNING: font path ''{0}'' from the 'fontist' manifest file doesn''t exist!", fontPath);
-                                continue;
-                            }
-
-                            // Skip files FOP cannot load (a system font
-                            // collection whose face lacks a Unicode cmap, for
-                            // example): registering such a path makes FOP
-                            // fatal at layout time when the triplet is used.
-                            String subFontName = fontFile.getName().toLowerCase().endsWith(".ttc") ? fontFullName : null;
-                            if (!fontLoads(fontFile, subFontName)) {
-                                logger.log(Level.WARNING, "WARNING: font ''{0}'' from the 'fontist' manifest file cannot be loaded; skipped!", fontPath);
-                                continue;
-                            }
-
-                            String fontPath_ = fontPath__;
-
-                            for (FOPFontTriplet fontVariant : fontVariants) {
-                                final String fontName = fontVariant.getName();
-                                final String fontWeight = fontVariant.getWeight();
-                                final String fontStyle = fontVariant.getStyle();
-
-                                List<FOPFont> fopFontsByNameWeightStyle = fopFonts.stream()
-                                    .filter(fopFont -> !fopFont.isReadyToUse())
-                                    .filter(fopFont -> fopFont.contains(fontName, fontWeight, fontStyle))
-                                    .collect(Collectors.toList());
-
-                                if (fopFontsByNameWeightStyle.isEmpty()) { // create a new font entry in fopFonts array
-                                    if (DEBUG) {
-                                        //System.out.println("Create a new font entry: " + fontPath_ + " (" + fontName + " " + fontWeight + " " + fontStyle + ")");
-                                        fontManifestLog.append("Create a new font entry: " + fontPath_ + " (" + fontName + ", font-weight='" + fontWeight + "', font-style='" + fontStyle + "')").append("\n");
-                                    }
-                                    FOPFontTriplet fopFontTriplet = new FOPFontTriplet(fontName, fontWeight, fontStyle);
-
-                                    List<FOPFontTriplet> fopFontTriplets = new ArrayList<>();
-                                    fopFontTriplets.add(fopFontTriplet);
-
-                                    FOPFont newFOPFont = new FOPFont();
-                                    newFOPFont.setEmbed_url(fontPath_);
-                                    if (fontPath_.toLowerCase().endsWith(".ttc")) {
-                                        //newFOPFont.setSub_font(fontName);
-                                        newFOPFont.setSub_font(fontFullName);
-                                    }
-                                    newFOPFont.setReadyToUse(true);
-                                    newFOPFont.setSource("manifest");
-                                    newFOPFont.setFont_triplet(fopFontTriplets);
-
-                                    fopFonts.add(newFOPFont);
-
-
-                                    // set embed-url path for fonts with simulate-style="true" and similar sub-font
-                                    fopFonts.stream()
-                                        .filter(f -> !f.isReadyToUse())
-                                        .filter(f -> f.getSimulate_style() != null && f.getSimulate_style().equals("true"))
-                                        .filter(f -> f.getSub_font() != null && fontFullName.toLowerCase().equals(f.getSub_font().toLowerCase()))
-                                        .forEach(f -> {
-                                            f.setEmbed_url(fontPath_);
-                                        });
-
-                                } else { //if there is font in array
-                                    if (DEBUG) {
-                                        //System.out.println("Update font entry: " + fontName + " to " + fontPath_);
-                                        fontManifestLog.append("Update font entry: " + fontName + " to " + fontPath_).append("\n");
-                                    }
-                                    fopFontsByNameWeightStyle.stream()
-                                            .forEach(f -> {
-                                                f.setEmbed_url(fontPath_);
-                                                f.setReadyToUse(true);
-                                                f.setSource("manifest");
-                                            });
-
-                                    // change sub-font for ttc fonts
-                                    if (fontPath_.toLowerCase().endsWith(".ttc")) {
-                                        fopFontsByNameWeightStyle.stream()
-                                            //.filter(f -> !fontPath_.toLowerCase().contains(f.getEmbed_url().toLowerCase())) // in case if file names in embed-url and in manifest file are different
-                                            //.forEach(f -> f.setSub_font(fontName));
-                                            .forEach(f -> f.setSub_font(fontFullName));
-                                    }
-
-                                    //List<FOPFont> fopFontsWithSimulateStyleByName
-                                    // set embed-url path for fonts with simulate-style="true" and similar font filename
-                                    fopFonts.stream()
-                                        .filter(f -> !f.isReadyToUse())
-                                        .filter(f -> f.getSimulate_style() != null && f.getSimulate_style().equals("true"))
-                                        .filter(f -> fontPath_.toLowerCase().contains(f.getEmbed_url().toLowerCase()))
-                                        .filter(f -> f.contains(fontName))
-                                        .forEach(f -> {
-                                            f.setEmbed_url(fontPath_);
-                                            f.setReadyToUse(true);
-                                        });
+                            if (fopFontsByNameWeightStyle.isEmpty()) { // create a new font entry in fopFonts array
+                                if (DEBUG) {
+                                    fontManifestLog.append("Create a new font entry: " + fontPath_ + " (" + fontName + ", font-weight='" + fontWeight + "', font-style='" + fontStyle + "')").append("\n");
                                 }
+                                FOPFontTriplet fopFontTriplet = new FOPFontTriplet(fontName, fontWeight, fontStyle);
+
+                                List<FOPFontTriplet> fopFontTriplets = new ArrayList<>();
+                                fopFontTriplets.add(fopFontTriplet);
+
+                                FOPFont newFOPFont = new FOPFont();
+                                newFOPFont.setEmbed_url(fontPath_);
+                                if (fontPath_.toLowerCase().endsWith(".ttc")) {
+                                    newFOPFont.setSub_font(fontFullName);
+                                }
+                                newFOPFont.setReadyToUse(true);
+                                newFOPFont.setSource("manifest");
+                                newFOPFont.setFont_triplet(fopFontTriplets);
+
+                                fopFonts.add(newFOPFont);
+
+
+                                // set embed-url path for fonts with simulate-style="true" and similar sub-font
+                                fopFonts.stream()
+                                    .filter(f -> !f.isReadyToUse())
+                                    .filter(f -> f.getSimulate_style() != null && f.getSimulate_style().equals("true"))
+                                    .filter(f -> f.getSub_font() != null && fontFullName.toLowerCase().equals(f.getSub_font().toLowerCase()))
+                                    .forEach(f -> {
+                                        f.setEmbed_url(fontPath_);
+                                    });
+
+                            } else { //if there is font in array
+                                if (DEBUG) {
+                                    fontManifestLog.append("Update font entry: " + fontName + " to " + fontPath_).append("\n");
+                                }
+                                // a triplet already registered from the manifest keeps
+                                // its file; only an entry the font configuration has not
+                                // resolved yet (a simulate-style placeholder) takes this one
+                                final boolean isTtc = fontPath_.toLowerCase().endsWith(".ttc");
+                                fopFontsByNameWeightStyle.stream()
+                                        .filter(f -> !f.isReadyToUse())
+                                        .forEach(f -> {
+                                            f.setEmbed_url(fontPath_);
+                                            if (isTtc) {
+                                                f.setSub_font(fontFullName);
+                                            }
+                                            f.setReadyToUse(true);
+                                            f.setSource("manifest");
+                                        });
+
+                                // set embed-url path for fonts with simulate-style="true" and similar font filename
+                                fopFonts.stream()
+                                    .filter(f -> !f.isReadyToUse())
+                                    .filter(f -> f.getSimulate_style() != null && f.getSimulate_style().equals("true"))
+                                    .filter(f -> fontPath_.toLowerCase().contains(f.getEmbed_url().toLowerCase()))
+                                    .filter(f -> f.contains(fontName))
+                                    .forEach(f -> {
+                                        f.setEmbed_url(fontPath_);
+                                        f.setReadyToUse(true);
+                                    });
                             }
                         }
                     }
@@ -498,6 +476,39 @@ class fontConfig {
             }
         }
         return false;
+    }
+
+    // mn2pdf 2.81: the first file in a style entry's paths that FOP can load.
+    // A manifest lists several copies of one cut (fontist's managed copy,
+    // Office application bundles, system directories); registering all of
+    // them duplicates the triplet, and reporting every copy that cannot serve
+    // warns about a family another file already serves. The paths that cannot
+    // serve are collected and named only when none can.
+    private String firstLoadablePath(Map<String, Object> styleEntry,
+            String fontFullName, String family, String style) {
+        List<String> skipped = new ArrayList<>();
+        for (String fontPath : (List<String>) styleEntry.get("paths")) {
+            if (fontPath.toLowerCase().contains("variablefont") || fontPath.toLowerCase().contains("wght")) {
+                skipped.add(fontPath + " (a variable font, which Apache FOP does not support)");
+                continue;
+            }
+            String fontPath__ = Util.fixFontPath(fontPath);
+            File fontFile = new File(fontPath__);
+            if (!fontFile.exists()) {
+                skipped.add(fontPath + " (does not exist)");
+                continue;
+            }
+            String subFontName = fontFile.getName().toLowerCase().endsWith(".ttc") ? fontFullName : null;
+            if (!fontLoads(fontFile, subFontName)) {
+                skipped.add(fontPath + " (cannot be loaded)");
+                continue;
+            }
+            return fontPath__;
+        }
+        logger.log(Level.WARNING,
+                "WARNING: no file in the ''fontist'' manifest file can serve ''{0}'', style ''{1}''; Apache FOP falls back to another family. Skipped: {2}",
+                new Object[]{family, style, String.join("; ", skipped)});
+        return null;
     }
 
     public Map<String,String> getFontStyles(String style) {
