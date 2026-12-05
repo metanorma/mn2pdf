@@ -64,6 +64,9 @@ public final class LoggerHelper {
         if (fileHandler != null) {
             fileHandler.close();
         }
+        if (logFilename.isEmpty()) {
+            return;
+        }
         File logfile = new File(logFilename);
         boolean isXSLFOlocation = false;
         boolean isXSLFOTableslocations = false;
