@@ -1,14 +1,22 @@
 package org.metanorma.fop;
 
 import org.metanorma.fop.fonts.FOPFont;
+import org.metanorma.utils.LoggerHelper;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.text.MessageFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 import javax.xml.parsers.ParserConfigurationException;
 import org.apache.commons.cli.ParseException;
@@ -17,6 +25,7 @@ import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -187,6 +196,75 @@ public class fontConfigTests {
             assertNoManifestTriplet("Probe Cut Demi", "600", "normal");
         } finally {
             // fopFonts is static and shared by every test in this JVM
+            fontConfig.fopFonts.removeIf(f -> f.getName().startsWith("Probe "));
+        }
+    }
+
+    // mn2pdf 2.81: a style registers one file, the first the manifest lists,
+    // and the styles no file can serve are named once instead of per path.
+    @Test
+    public void testManifestRegistersFirstLoadablePathAndWarnsOnlyWhenNoneServes() throws Exception {
+        Path font = findFontistFont("calibri.ttf");
+        Assume.assumeTrue("fontist Calibri not installed: the manifest path test needs a loadable font", font != null);
+
+        String path = font.toAbsolutePath().toString().replace("\\", "/");
+        File manifest = tempFolder.newFile("manifest-paths.yml");
+        Files.write(manifest.toPath(), (
+                "Probe Repeated Paths:\n"
+              + "  Regular:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"/no/such/copy/first.ttf\"\n"
+              + "    - \"/fonts/Source Sans 3[wght].ttf\"\n"
+              + "    - \"" + path + "\"\n"
+              + "    - \"" + path + "\"\n"
+              + "Probe Unservable Family:\n"
+              + "  Regular:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"/fonts/Inter[wght].ttf\"\n"
+        ).getBytes(StandardCharsets.UTF_8));
+
+        List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+        Logger logger = Logger.getLogger(LoggerHelper.LOGGER_NAME);
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel() == Level.WARNING) {
+                    Object[] parameters = record.getParameters();
+                    warnings.add(parameters == null ? record.getMessage()
+                            : new MessageFormat(record.getMessage()).format(parameters));
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(handler);
+
+        fontConfig fontcfg = new fontConfig();
+        try {
+            fontcfg.setFontManifest(manifest);
+
+            List<FOPFont> registered = fontConfig.fopFonts.stream()
+                    .filter(f -> "manifest".equals(f.getSource()))
+                    .filter(f -> f.contains("Probe Repeated Paths", "normal", "normal"))
+                    .collect(Collectors.toList());
+            assertEquals("a style registers one file, not every duplicate path", 1, registered.size());
+            assertTrue("the first loadable path is the one registered: " + registered.get(0).getEmbed_url(),
+                    registered.get(0).getEmbed_url().toLowerCase().contains("calibri"));
+            assertNoManifestTriplet("Probe Unservable Family", "normal", "normal");
+            assertTrue("the style no path can serve is named: " + warnings,
+                    warnings.stream().anyMatch(w -> w.contains("Probe Unservable Family")));
+            assertFalse("a style a sibling file serves must not warn: " + warnings,
+                    warnings.stream().anyMatch(w -> w.contains("Probe Repeated Paths")));
+        } finally {
+            logger.removeHandler(handler);
             fontConfig.fopFonts.removeIf(f -> f.getName().startsWith("Probe "));
         }
     }
