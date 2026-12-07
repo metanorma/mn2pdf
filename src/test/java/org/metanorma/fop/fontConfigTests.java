@@ -201,6 +201,44 @@ public class fontConfigTests {
         }
     }
 
+    // mn2pdf#489: a family named after a cut with the vendor's numbered
+    // faces ("45 Light", "65 Bold") registers each cut at the number the
+    // manifest gives it; the name parse reads no weight from such a key, so
+    // both used to register at normal and the first won. The cut the family
+    // name denotes stays reachable by name at normal weight.
+    @Test
+    public void testManifestWeightOfNumberedFaces() throws Exception {
+        Path font = findFontistFont("calibri.ttf");
+        Assume.assumeTrue("fontist Calibri not installed: the numbered faces test needs a loadable font", font != null);
+
+        String path = font.toAbsolutePath().toString().replace("\\", "/");
+        File manifest = tempFolder.newFile("manifest-numbered.yml");
+        Files.write(manifest.toPath(), (
+                "Probe Numbered 45 Light:\n"
+              + "  45 Light:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 300\n"
+              + "  65 Bold:\n"
+              + "    full_name: Calibri\n"
+              + "    paths:\n"
+              + "    - \"" + path + "\"\n"
+              + "    weight: 700\n"
+        ).getBytes(StandardCharsets.UTF_8));
+
+        fontConfig fontcfg = new fontConfig();
+        try {
+            fontcfg.setFontManifest(manifest);
+
+            assertManifestTriplet("Probe Numbered 45 Light", "normal", "normal");
+            assertManifestTriplet("Probe Numbered 45 Light", "bold", "normal");
+            assertManifestTriplet("Probe Numbered 45", "300", "normal");
+        } finally {
+            fontConfig.fopFonts.removeIf(f -> f.getName().startsWith("Probe "));
+        }
+    }
+
     // mn2pdf 2.81: a style registers one file, the first the manifest lists,
     // and the styles no file can serve are named once instead of per path.
     @Test
