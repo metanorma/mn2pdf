@@ -211,13 +211,6 @@ class fontConfig {
 
                     Map<String, Object> fontEntries = (Map<String, Object>) entry.getValue();
 
-                    // metanorma#789: an entry may carry its cut's numeric weight. A family
-                    // that is really a cut named as its own family ("Arial Black", "Work
-                    // Sans Medium") is addressed by name at normal weight, so the number
-                    // goes to the weight-addressed triplet only: variant 2 here, and
-                    // variant 1 for a plain family name.
-                    boolean cutNamedEntry = (fopFontTripletVariant2 != null) || isCutNamedEntry(fontEntries);
-
                     for (Map.Entry<String, Object> fontEntry : fontEntries.entrySet()) {
                     
                         // Regular, Bold Italic, etc.
@@ -229,9 +222,26 @@ class fontConfig {
 
                         Integer manifestWeight = getManifestWeight(fontNamePathsEntries);
 
-                        fopFontTripletVariant1.setWeight(cutNamedEntry
-                                ? fontStyles.get("weight")
-                                : manifestTripletWeight(manifestWeight, fontStyles.get("weight"), entryFontName));
+                        // A family that is a cut named as its own family ("Work
+                        // Sans Medium", a Regular style at a weight of its own)
+                        // is addressed by name at normal, and stays so (mn2pdf#476).
+                        String weight1;
+                        if (isCutNamedEntry(fontEntries)) {
+                            weight1 = fontStyles.get("weight");
+                        } else {
+                            // mn2pdf#489: the entry's number registers every cut of a
+                            // family whose faces the vendor numbers ("45 Light",
+                            // "65 Bold"); the name parse reads no weight from such a
+                            // key, so the bold cut used to register where the light
+                            // cut did. The one cut the family's own name denotes
+                            // (the trailing style word) stays reachable by name at
+                            // normal weight.
+                            String manifestWeight_ = manifestTripletWeight(manifestWeight, fontStyles.get("weight"), entryFontName);
+                            boolean familyOwnCut = fopFontTripletVariant2 != null
+                                    && manifestWeight_.equals(fopFontTripletVariant2Weight);
+                            weight1 = familyOwnCut ? FONT_WEIGHT_DEFAULT : manifestWeight_;
+                        }
+                        fopFontTripletVariant1.setWeight(weight1);
                         fopFontTripletVariant1.setStyle(fontStyles.get("style"));
 
                         List<FOPFontTriplet> fontVariants = new ArrayList<>();
