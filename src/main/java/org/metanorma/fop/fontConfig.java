@@ -8,6 +8,7 @@ import org.apache.fop.fonts.truetype.OpenFont;
 import org.apache.fop.fonts.truetype.OTFFile;
 import org.apache.fop.fonts.truetype.TTFFile;
 import org.apache.fop.fonts.FontTriplet;
+import org.metanorma.fop.fonts.CffTtcExtractor;
 import org.metanorma.fop.fonts.DefaultFonts;
 import org.metanorma.fop.fonts.FOPFont;
 import org.metanorma.fop.fonts.FOPFontAlternate;
@@ -510,8 +511,17 @@ class fontConfig {
             }
             String subFontName = fontFile.getName().toLowerCase().endsWith(".ttc") ? fontFullName : null;
             if (!fontLoads(fontFile, subFontName)) {
-                skipped.add(fontPath + " (cannot be loaded)");
-                continue;
+                // CFF-outline collections: FOP's OTFFile (Fontbox CFFParser)
+                // rejects a 'ttcf' file and TTFFile has no glyf/loca for a CFF
+                // face. Extract the face into a standalone OTF and let FOP load
+                // it like any other CFF OpenType font.
+                File extracted = subFontName == null ? null
+                        : CffTtcExtractor.extractFace(fontFile, subFontName);
+                if (extracted == null || !fontLoads(extracted, null)) {
+                    skipped.add(fontPath + " (cannot be loaded)");
+                    continue;
+                }
+                return extracted.getAbsolutePath();
             }
             return fontPath__;
         }
