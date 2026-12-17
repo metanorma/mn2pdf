@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metanorma xmlns="https://www.metanorma.org/ns/standoc">
+<sections>
+<p>Inline math:
+<fmt-stem type="MathML"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>90</mn></msub></math><asciimath>t 90</asciimath></fmt-stem>
+</p>
+<p>Second math:
+<fmt-stem type="MathML"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math><asciimath>E = m c^2</asciimath></fmt-stem>
+</p>
+</sections>
+</metanorma>

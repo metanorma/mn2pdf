@@ -119,6 +119,9 @@ public class XSLTconverter {
 
                 tmpfileXSL = new File(tmpXSL);
                 transformerFO = factoryFO.newTransformer(new StreamSource(tmpfileXSL));
+                // read parameters/variables from the merged stylesheet so that
+                // values supplied by an override XSLT (e.g. pdfa.xsl) take effect
+                sourceXSLT = getDocument(tmpfileXSL);
             } else {
                 transformerFO = factoryFO.newTransformer(new StreamSource(fXSL));
             }
