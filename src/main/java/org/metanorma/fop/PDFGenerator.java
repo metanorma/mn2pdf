@@ -61,6 +61,7 @@ import org.metanorma.fop.signature.PDFSign;
 import org.metanorma.fop.tags.EmptyTag;
 import org.metanorma.fop.tags.FormulaAltText;
 import org.metanorma.fop.tags.LinkQuadPoints;
+import org.metanorma.fop.tags.MathMLAttachment;
 import org.metanorma.fop.tags.NonStruct;
 import org.metanorma.fop.tags.TableCaptionTFoot;
 import org.metanorma.utils.LoggerHelper;
@@ -997,6 +998,11 @@ public class PDFGenerator {
             logger.log(Level.INFO, "[INFO] Formula tags alt and actual text processing...");
             FormulaAltText formulaAltText = new FormulaAltText();
             formulaAltText.process(pdf);
+            if (isAddMathAsAttachment) {
+                logger.log(Level.INFO, "[INFO] MathML associated files processing...");
+                MathMLAttachment mathMLAttachment = new MathMLAttachment();
+                mathMLAttachment.process(pdf);
+            }
             logger.log(Level.INFO, "[INFO] Link QuadPoints processing...");
             LinkQuadPoints linkQuadPoints = new LinkQuadPoints();
             linkQuadPoints.process(pdf);

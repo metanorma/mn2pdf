@@ -1,6 +1,7 @@
 package org.metanorma.fop;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -17,11 +18,14 @@ import org.apache.commons.cli.ParseException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.fop.complexscripts.util.JapaneseToNumbers;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 
 import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
+import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile;
 import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureElement;
 import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureNode;
 import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureTreeRoot;
@@ -36,6 +40,7 @@ import org.junit.Rule;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -396,6 +401,68 @@ public class mn2pdfTests {
         }
 
         assertTrue(hiddentext.trim().equals("t 90"));
+    }
+
+    @Test
+    public void checkMathMLAssociatedFiles() throws ParseException, IOException {
+        System.out.println(name.getMethodName());
+        ClassLoader classLoader = getClass().getClassLoader();
+        String fontpath = Paths.get(System.getProperty("buildDirectory"), "..", "fonts").toString();
+        String xml = classLoader.getResource("test.mathml_attachments.xml").getFile();
+        String xsl = classLoader.getResource("iso.international-standard.xsl").getFile();
+        String override = classLoader.getResource("test.mathml_attachment.xsl").getFile();
+        String pdfName = "test.mathml_attachments.pdf";
+        Path pdf = Paths.get(System.getProperty("buildDirectory"), pdfName);
+
+        String[] args = new String[]{"--font-path", fontpath, "--xml-file", xml,
+                "--xsl-file", xsl, "--xsl-file-override", override,
+                "--pdf-file", pdf.toAbsolutePath().toString(), "--param", "lang", "en"};
+
+        mn2pdf.main(args);
+
+        assertTrue(Files.exists(pdf));
+
+        try (PDDocument document = Loader.loadPDF(pdf.toFile())) {
+            List<PDStructureElement> formulas = new ArrayList<>();
+            PDStructureTreeRoot structureTreeRoot = document.getDocumentCatalog().getStructureTreeRoot();
+            for (Object kid : structureTreeRoot.getKids()) {
+                collectFormulaElements(kid, formulas);
+            }
+            assertEquals(2, formulas.size());
+
+            for (PDStructureElement formula : formulas) {
+                // MathML remains attached to the formula as ActualText
+                assertTrue(formula.getActualText().contains("<math"));
+
+                COSArray af = formula.getCOSObject().getCOSArray(COSName.AF);
+                assertNotNull(af);
+                assertEquals(1, af.size());
+
+                PDComplexFileSpecification fileSpec =
+                        new PDComplexFileSpecification((COSDictionary) af.getObject(0));
+                assertTrue(fileSpec.getFile().endsWith(".mml"));
+
+                COSBase relationship = fileSpec.getCOSObject().getDictionaryObject(COSName.AF_RELATIONSHIP);
+                assertEquals("Supplement", ((COSName) relationship).getName());
+
+                PDEmbeddedFile embeddedFile = fileSpec.getEmbeddedFileUnicode();
+                if (embeddedFile == null) {
+                    embeddedFile = fileSpec.getEmbeddedFile();
+                }
+                assertNotNull(embeddedFile);
+                assertEquals("application/mathml+xml", embeddedFile.getSubtype());
+
+                String mathml = new String(embeddedFile.toByteArray(), StandardCharsets.UTF_8);
+                assertTrue(mathml.contains("<math xmlns=\"http://www.w3.org/1998/Math/MathML\""));
+            }
+
+            // Associated Files must stay hidden from the Embedded Files name tree
+            COSDictionary catalog = document.getDocumentCatalog().getCOSObject();
+            COSDictionary names = catalog.getCOSDictionary(COSName.NAMES);
+            if (names != null) {
+                assertTrue(names.getItem(COSName.EMBEDDED_FILES) == null);
+            }
+        }
     }
 
     @Test
@@ -777,6 +844,21 @@ public class mn2pdfTests {
         assertTrue(j1.equals("一"));
         assertTrue(j11.equals("十一"));
         assertTrue(j23.equals("二十三"));
+    }
+
+    private void collectFormulaElements(Object element, List<PDStructureElement> formulas) {
+        if (element instanceof PDStructureNode) {
+            PDStructureNode node = (PDStructureNode) element;
+            if (node instanceof PDStructureElement) {
+                PDStructureElement structureElement = (PDStructureElement) node;
+                if ("Formula".equals(structureElement.getStructureType())) {
+                    formulas.add(structureElement);
+                }
+            }
+            for (Object kid : node.getKids()) {
+                collectFormulaElements(kid, formulas);
+            }
+        }
     }
 
     private void tagsTree(Object element) {
