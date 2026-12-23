@@ -1145,3 +1145,8 @@
  -> Document -> Part -> Sect -> Table -> TBody -> TR -> TD -> P
  -> Document -> Part -> Sect -> Table -> TBody -> TR -> TD
  -> Document -> Part -> Sect -> Table -> TBody -> TR -> TD -> P
+ -> Document -> Annot
+ -> Document -> Annot
+ -> Document -> Annot
+ -> Document -> Annot
+ -> Document -> Annot
