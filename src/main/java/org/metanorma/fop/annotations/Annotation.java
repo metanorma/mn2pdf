@@ -40,6 +40,7 @@ import org.apache.pdfbox.pdmodel.common.PDNumberTreeNode;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDObjectReference;
 import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDParentTreeValue;
+import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureElement;
 import org.apache.pdfbox.pdmodel.documentinterchange.logicalstructure.PDStructureTreeRoot;
 import org.apache.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList;
 import org.apache.pdfbox.pdmodel.documentinterchange.taggedpdf.StandardStructureTypes;
@@ -49,6 +50,8 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.fdf.FDFAnnotation;
 import org.apache.pdfbox.pdmodel.fdf.FDFDocument;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationHighlight;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationMarkup;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.metanorma.fop.Util;
 import org.metanorma.utils.LoggerHelper;
@@ -247,6 +250,13 @@ public class Annotation {
                             att_coords.setTextContent(sb_quadPoints.toString());
                         }
 
+                        if (doHighlight && !highlight_text.trim().isEmpty()) {
+                            // PDF/UA-1 7.18.1: the highlight's Contents is the highlighted text
+                            Element contents = sourceXML.createElement("contents");
+                            contents.setTextContent(highlight_text.trim());
+                            node_annotation.appendChild(contents);
+                        }
+
                         if (DEBUG) {
                             //System.out.println("postItPopup position=" + Arrays.toString(annotationArea.getPosition()));
                         }
@@ -291,6 +301,7 @@ public class Annotation {
                         int page = fdfannot.getPage();
 
                         PDAnnotation pdfannot = PDAnnotation.createAnnotation(fdfannot.getCOSObject());
+                        ensureContents(pdfannot);
 
                         pdfannot.constructAppearances(); // requires for PDF/A
                         if (mapPDFannots.get(page) == null) {
@@ -335,6 +346,8 @@ public class Annotation {
             fixAnnotationTags(aDocument, null, 0);
 
             clearEmptyAnnotations(document);
+
+            tagUntaggedMarkupAnnotations(document);
 
             Files.deleteIfExists(pdf.toPath());
 
@@ -444,31 +457,7 @@ public class Annotation {
                                     //oArrayItem.setObject(anDict);
                                     oArrayItem = new COSObject(anDict);
 
-                                    // from https://stackoverflow.com/questions/79083813/how-to-add-the-annotation-tag-in-tagged-pdf-using-pdfbox
-
-                                    int parentTreeNextKey = structureTreeRoot.getParentTreeNextKey(); // -1, ignored here
-
-                                    // assign a number to the annotation and insert the annotation element into the parent tree, and set ParentTreeNextKey
-                                    PDNumberTreeNode parentTree = structureTreeRoot.getParentTree();
-                                    Map<Integer, COSObjectable> numberTreeAsMap = getNumberTreeAsMap(parentTree);
-                                    Set<Integer> keySet = numberTreeAsMap.keySet();
-
-                                    if (parentTreeNextKey == -1) {
-                                        parentTreeNextKey = keySet.stream().reduce(Integer::max).get() + 1;
-                                    }
-
-                                    foundAnnotation.setStructParent(parentTreeNextKey);
-                                    structureTreeRoot.setParentTreeNextKey(parentTreeNextKey + 1);
-                                    numberTreeAsMap.put(parentTreeNextKey, anDict);
-                                    parentTree = new PDNumberTreeNode(PDParentTreeValue.class);
-                                    parentTree.setNumbers(numberTreeAsMap);
-
-                                    // remove StructTreeRoot/ParentTree/Limits
-                                    // https://github.com/metanorma/metanorma-pdfa/issues/70
-                                    parentTree.getCOSObject().removeItem(COSName.LIMITS);
-
-                                    structureTreeRoot.setParentTree(parentTree);
-                                    // END from stackoverflow
+                                    addToParentTree(foundAnnotation, anDict);
                                 } catch (IOException e) {
                                     logger.severe("ParentTreeKey update error:" + e.toString());
                                 }
@@ -485,6 +474,95 @@ public class Annotation {
                 }
             }
         }
+    }
+
+    // from https://stackoverflow.com/questions/79083813/how-to-add-the-annotation-tag-in-tagged-pdf-using-pdfbox
+    // assign a number to the annotation and insert the annotation element into the parent tree, and set ParentTreeNextKey
+    private void addToParentTree(PDAnnotation annotation, COSDictionary annotElement) throws IOException {
+        int parentTreeNextKey = structureTreeRoot.getParentTreeNextKey();
+
+        PDNumberTreeNode parentTree = structureTreeRoot.getParentTree();
+        Map<Integer, COSObjectable> numberTreeAsMap = getNumberTreeAsMap(parentTree);
+
+        if (parentTreeNextKey == -1) {
+            parentTreeNextKey = numberTreeAsMap.keySet().stream().reduce(Integer::max).orElse(-1) + 1;
+        }
+
+        annotation.setStructParent(parentTreeNextKey);
+        structureTreeRoot.setParentTreeNextKey(parentTreeNextKey + 1);
+        numberTreeAsMap.put(parentTreeNextKey, annotElement);
+        parentTree = new PDNumberTreeNode(PDParentTreeValue.class);
+        parentTree.setNumbers(numberTreeAsMap);
+
+        // remove StructTreeRoot/ParentTree/Limits
+        // https://github.com/metanorma/metanorma-pdfa/issues/70
+        parentTree.getCOSObject().removeItem(COSName.LIMITS);
+
+        structureTreeRoot.setParentTree(parentTree);
+    }
+
+    // PDF/UA-1 7.18.1 test 2: a visible annotation needs a Contents entry (or an Alt on its Annot tag)
+    static void ensureContents(PDAnnotation annotation) {
+        if (!(annotation instanceof PDAnnotationMarkup)) {
+            return;
+        }
+        String contents = annotation.getContents();
+        if (contents != null && !contents.trim().isEmpty()) {
+            return;
+        }
+        String richContents = ((PDAnnotationMarkup) annotation).getRichContents();
+        if (richContents != null) {
+            String text = richContents.replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+            if (!text.isEmpty()) {
+                annotation.setContents(text);
+                return;
+            }
+        }
+        String subtype = annotation.getSubtype();
+        annotation.setContents(PDAnnotationHighlight.SUB_TYPE.equals(subtype) ? "Highlighted text" : "Review comment");
+    }
+
+    // PDF/UA-1 7.18.1 test 1: every visible markup annotation (review Post-It, highlight)
+    // that has no structure parent yet is nested into its own Annot structure element
+    // under the document's top-level structure element.
+    void tagUntaggedMarkupAnnotations(PDDocument document) throws IOException {
+        structureTreeRoot = document.getDocumentCatalog().getStructureTreeRoot();
+        if (structureTreeRoot == null) {
+            return;
+        }
+        PDStructureElement topElement = getTopStructureElement();
+        if (topElement == null) {
+            return;
+        }
+        for (PDPage page: document.getPages()) {
+            for (PDAnnotation annotation: page.getAnnotations()) {
+                if (!(annotation instanceof PDAnnotationMarkup)
+                        || annotation.isHidden()
+                        || annotation.getStructParent() >= 0) {
+                    continue;
+                }
+                ensureContents(annotation);
+
+                PDStructureElement annotElement = new PDStructureElement(StandardStructureTypes.ANNOT, topElement);
+                annotElement.setPage(page);
+                PDObjectReference objRef = new PDObjectReference();
+                objRef.setReferencedObject(annotation);
+                objRef.setPage(page);
+                annotElement.getCOSObject().setItem(COSName.K, objRef);
+                topElement.appendKid(annotElement);
+
+                addToParentTree(annotation, annotElement.getCOSObject());
+            }
+        }
+    }
+
+    private PDStructureElement getTopStructureElement() {
+        for (Object kid: structureTreeRoot.getKids()) {
+            if (kid instanceof PDStructureElement) {
+                return (PDStructureElement) kid;
+            }
+        }
+        return null;
     }
 
     private void clearEmptyAnnotations(PDDocument document) throws IOException {
