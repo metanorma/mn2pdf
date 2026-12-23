@@ -547,7 +547,7 @@ public class Annotation {
                 annotElement.setPage(page);
                 PDObjectReference objRef = new PDObjectReference();
                 objRef.setReferencedObject(annotation);
-                objRef.setPage(page);
+                objRef.getCOSObject().setItem(COSName.PG, page);
                 annotElement.getCOSObject().setItem(COSName.K, objRef);
                 topElement.appendKid(annotElement);
 
