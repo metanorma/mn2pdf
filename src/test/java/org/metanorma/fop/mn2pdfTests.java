@@ -764,7 +764,7 @@ public class mn2pdfTests {
         List<String> lines = Files.readAllLines(new File(fileTagsTree).toPath());
         String tagsTreeExpect = String.join("\n", lines) + "\n";
 
-        assertTrue(tagsTree.toString().equals(tagsTreeExpect));
+        assertEquals(tagsTreeExpect, tagsTree.toString());
     }
 
 
