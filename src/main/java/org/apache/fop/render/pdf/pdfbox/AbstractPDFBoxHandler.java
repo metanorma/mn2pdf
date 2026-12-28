@@ -84,7 +84,7 @@ public abstract class AbstractPDFBoxHandler {
 
         //Warn about potential problems with PDF/A and PDF/X
         if (pdfDoc.getProfile().isPDFAActive()) {
-            getEventProducer(eventBroadcaster).pdfAActive(this);
+            //getEventProducer(eventBroadcaster).pdfAActive(this);
         }
         if (pdfDoc.getProfile().isPDFXActive()) {
             getEventProducer(eventBroadcaster).pdfXActive(this);
