@@ -49,9 +49,7 @@
 	<xsl:variable name="opacity_highlight">0.300000</xsl:variable>
 
 	<xsl:template match="/">
-		
 		<xfdf>
-		
 			<xsl:element name="annots">
 				<xsl:choose>
 					<xsl:when test="//*[local-name() = 'fmt-annotation-start']">
@@ -310,6 +308,18 @@
 	<xsl:template match="*[local-name() = 'p']" mode="pdf_richtext">
 		<xsl:element name="{local-name()}" namespace="{$namespace_xhtml}">
 			<xsl:attribute name="dir">ltr</xsl:attribute>
+			
+			<!-- EXAMPLE/NOTE/WARNING prefix before 1st paragraph text -->
+			<xsl:variable name="prefix">
+				<xsl:apply-templates select="preceding-sibling::*[1][self::*[local-name() = 'fmt-name']]" mode="pdf_richtext">
+					<xsl:with-param name="process">true</xsl:with-param>
+				</xsl:apply-templates>
+			</xsl:variable>
+			<xsl:if test="normalize-space($prefix) != ''">
+				<xsl:copy-of select="$prefix"/>
+				<xsl:text> </xsl:text>
+			</xsl:if>
+			
 			<xsl:apply-templates mode="pdf_richtext"/>
 		</xsl:element>
 		<xsl:if test="following-sibling::*"><xsl:text>&#xa;</xsl:text></xsl:if>
@@ -323,6 +333,13 @@
 		<xsl:apply-templates mode="pdf_richtext"/>
 	</xsl:template>
 	
+	<xsl:template match="*[local-name() = 'fmt-name']" mode="pdf_richtext">
+		<xsl:param name="process">false</xsl:param>
+		<xsl:if test="$process = 'true'">
+			<xsl:apply-templates mode="pdf_richtext"/>
+		</xsl:if>
+	</xsl:template>
+	
 	<xsl:template match="*[local-name() = 'ul' or local-name() = 'ol']/*/*[local-name() = 'p']" mode="pdf_richtext">
 		<xsl:element name="p" namespace="{$namespace_xhtml}">
 			<xsl:attribute name="dir">ltr</xsl:attribute>
@@ -330,10 +347,11 @@
 			<xsl:call-template name="repeat">
 				<xsl:with-param name="count" select="($level - 1) * 5"/>
 			</xsl:call-template>
-			<xsl:choose>
+			<!-- <xsl:choose>
 				<xsl:when test="$level mod 2 = 0">• </xsl:when>
 				<xsl:otherwise>&#x2014; </xsl:otherwise>
-			</xsl:choose>
+			</xsl:choose> -->
+			<xsl:value-of select="concat(normalize-space(ancestor::*[local-name() = 'li'][1]/*[local-name() = 'fmt-name']), ' ')"/>
 			
 			<xsl:apply-templates mode="pdf_richtext"/>
 		</xsl:element>
@@ -341,21 +359,84 @@
 	</xsl:template>
 	
 	<xsl:template match="*[local-name() = 'dt']" mode="pdf_richtext">
-		<xsl:apply-templates mode="pdf_richtext"/>
-		<xsl:text>&#xa0;&#xa0;&#xa0;&#xa0;</xsl:text>
-		<xsl:apply-templates select="following-sibling::*[local-name() = 'dd'][1]" mode="pdf_richtext">
-			<xsl:with-param name="process">true</xsl:with-param>
-		</xsl:apply-templates>
+		<xsl:element name="p" namespace="{$namespace_xhtml}">
+			<xsl:apply-templates mode="pdf_richtext"/>
+			<xsl:text>&#xa0;&#xa0;&#xa0;&#xa0;</xsl:text>
+			<xsl:apply-templates select="following-sibling::*[local-name() = 'dd'][1]" mode="pdf_richtext">
+				<xsl:with-param name="process">true</xsl:with-param>
+			</xsl:apply-templates>
+		</xsl:element>
+		<xsl:text>&#xa;</xsl:text>
 	</xsl:template>
 	
 	<xsl:template match="*[local-name() = 'dd']" mode="pdf_richtext">
 		<xsl:param name="process">false</xsl:param>
 		<xsl:if test="$process = 'true'">
 			<xsl:apply-templates mode="pdf_richtext"/>
+		</xsl:if>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'dd']/*[local-name() = 'p']" mode="pdf_richtext">
+		<xsl:apply-templates mode="pdf_richtext"/>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'figure']" mode="pdf_richtext">
+		<xsl:apply-templates select="*[local-name() = 'fmt-name']" mode="pdf_richtext">
+			<xsl:with-param name="process">true</xsl:with-param>
+		</xsl:apply-templates>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'quote']" mode="pdf_richtext">
+		<xsl:apply-templates select="*[local-name() = 'p']" mode="pdf_richtext"/>
+		<xsl:apply-templates select="*[local-name() = 'attribution']/*[local-name() = 'p']" mode="pdf_richtext"/>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'localityStack']" mode="pdf_richtext"/>
+	
+	<xsl:template match="*[local-name() = 'sourcecode']/*[local-name() = 'body']" mode="pdf_richtext"/>
+	
+	
+	<xsl:template match="*[local-name() = 'fmt-sourcecode']/text()" priority="2" mode="pdf_richtext">
+		<xsl:variable name="text" select="java:replaceAll(java:java.lang.String.new(.),'(&#x0d;&#x0a;|&#x0d;|&#x0a;)', '&#x2028;')"/>
+		<xsl:variable name="text_items">
+			<xsl:call-template name="split">
+				<xsl:with-param name="text" select="$text"/>
+			</xsl:call-template>
+		</xsl:variable>
+		<xsl:for-each select="xalan:nodeset($text_items)//*[local-name() = 'item']">
+			<xsl:element name="p" namespace="{$namespace_xhtml}">
+				<xsl:attribute name="dir">ltr</xsl:attribute>
+					<xsl:value-of select="translate(., ' ', '&#xa0;')"/>
+			</xsl:element>
 			<xsl:if test="following-sibling::*">
 				<xsl:text>&#xa;</xsl:text>
 			</xsl:if>
-		</xsl:if>
+		</xsl:for-each>
+	</xsl:template>
+
+	<xsl:template match="*[local-name() = 'table']/*[local-name() = 'name']" mode="pdf_richtext"/>
+	
+	<xsl:template match="*[local-name() = 'table']/*[local-name() = 'fmt-name']" mode="pdf_richtext">
+		<xsl:element name="p" namespace="{$namespace_xhtml}">
+			<xsl:attribute name="dir">ltr</xsl:attribute>
+			<xsl:apply-templates mode="pdf_richtext"/>
+		</xsl:element>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'table']//*[local-name() = 'tr']" mode="pdf_richtext">
+		<xsl:element name="p" namespace="{$namespace_xhtml}">
+			<xsl:attribute name="dir">ltr</xsl:attribute>
+			<xsl:apply-templates mode="pdf_richtext"/>
+		</xsl:element>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'table']//*[local-name() = 'td']" mode="pdf_richtext">
+		<xsl:apply-templates mode="pdf_richtext"/>
+		<xsl:if test="following-sibling::*"><xsl:text>&#xa0;&#xa0;</xsl:text></xsl:if>
+	</xsl:template>
+	
+	<xsl:template match="*[local-name() = 'table']//*[local-name() = 'td']/*[local-name() = 'p']" priority="2" mode="pdf_richtext">
+		<xsl:apply-templates mode="pdf_richtext"/>
 	</xsl:template>
 	
 	<xsl:template name="repeat">
@@ -376,6 +457,9 @@
 		</xsl:element>
 	</xsl:template>
 	
+	<xsl:template match="*[local-name() = 'stem']" mode="pdf_richtext"/>
+	<xsl:template match="*[local-name() = 'fmt-stem']//*[local-name() = 'math']" mode="pdf_richtext"/>
+	
 	<xsl:template match="text()" mode="pdf_richtext">
 		<!-- remove new line and tab characters -->
 		<xsl:variable name="text" select="translate(.,'&#x09;&#x0a;&#x0d;','')"/>
@@ -387,4 +471,18 @@
 	<!-- END: PDF rich text format -->
 	<!-- ==================== -->
 	
+	<xsl:template name="split">
+		<xsl:param name="text" select="'.'"/>
+		<xsl:param name="sep" select="'&#x2028;'"/>
+		<xsl:if test="string-length($text) > 0">
+			<xsl:element name="item">
+				<xsl:value-of select="substring-before(concat($text, $sep), $sep)"/>
+			</xsl:element>
+			<xsl:call-template name="split">
+				<xsl:with-param name="text" select="substring-after($text, $sep)"/>
+				<xsl:with-param name="sep" select="$sep"/>
+			</xsl:call-template>
+		</xsl:if>
+	</xsl:template>
+
 </xsl:stylesheet>
