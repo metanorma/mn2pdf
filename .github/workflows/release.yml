@@ -1,72 +1,88 @@
 name: release
 
+# Production releases publish the Arrolio Rust backend binaries; no JVM is
+# installed or invoked. The Java/Saxon/FOP implementation and the XSL sources
+# remain in the repository as the reference oracle and rollback path (see
+# .github/workflows/oracle-reference.yml for reference artifact regeneration).
+
 on:
   push:
     tags:
-    - 'v*' # Push events to matching v*, i.e. v1.0, v20.15.10
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    name: Release to Maven and GitHub
-    runs-on: ubuntu-latest
-    env:
-      GITHUB_TOKEN: ${{ github.token }}
+    name: Build mn2pdf-rs (${{ matrix.asset }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: Linux-x86_64
+            exe: ""
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: macOS-x86_64
+            exe: ""
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset: macOS-arm64
+            exe: ""
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: Windows-x86_64
+            exe: ".exe"
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Set up JDK 1.8
-        uses: actions/setup-java@v1
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          java-version: 1.8
+          targets: ${{ matrix.target }}
 
-      - uses: actions/checkout@master
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend-rs -> target
 
-      - run: |
-          sudo gem install fontist
-          fontist update
-          fontist manifest install --confirm-license .github/mscorefonts.yml
-
-      - run: make all
-
-      - run: make test
-
-      - name: Deploy to Maven
-        env:
-          # for deploy mn2pdf
-          GITHUB_PUBLISH_TOKEN: ${{ secrets.METANORMA_CI_PAT_TOKEN }}
-          GITHUB_PUBLISH_USERNAME: metanorma-ci
+      - name: Build release binary
+        shell: bash
         run: |
-          make deploy
+          cargo build --release --locked \
+            --manifest-path backend-rs/Cargo.toml \
+            --target ${{ matrix.target }}
+          mkdir -p dist
+          cp "backend-rs/target/${{ matrix.target }}/release/mn2pdf-rs${{ matrix.exe }}" dist/
+          cd dist
+          tar -czf "../mn2pdf-rs-${GITHUB_REF_NAME#v}-${{ matrix.asset }}.tar.gz" \
+            "mn2pdf-rs${{ matrix.exe }}"
 
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+      - name: Upload release binary
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ github.ref }}
-          body: |
-            Automatic release of ${{ github.ref }}
-          draft: false
-          prerelease: false
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          files: mn2pdf-rs-*.tar.gz
+          fail_on_unmatched_files: true
 
-      - name: Get Version
-        id: get_version
-        run: |
-          echo ::set-output name=VERSION::${GITHUB_REF/refs\/tags\/v/}
-
-      - name: Upload Release Asset
-        id: upload-release-asset
-        uses: actions/upload-release-asset@v1.0.1
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./target/mn2pdf-${{ steps.get_version.outputs.VERSION }}.jar
-          asset_name: mn2pdf-${{ steps.get_version.outputs.VERSION }}.jar
-          asset_content_type: application/java-archive
-
-      - name: Notify mn2pdf-ruby
-        uses: peter-evans/repository-dispatch@v1
+  notify:
+    name: Notify mn2pdf-ruby (Rust backend assets)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch release event
+        uses: peter-evans/repository-dispatch@v2
         with:
           token: ${{ secrets.METANORMA_CI_PAT_TOKEN }}
           repository: metanorma/mn2pdf-ruby
           event-type: metanorma/mn2pdf
-          client-payload: '{ "ref": "${{ github.ref }}" }'
+          client-payload: |
+            {
+              "ref": "${{ github.ref }}",
+              "version": "${{ github.ref_name }}",
+              "backend": "arrolio-rust",
+              "assets": "mn2pdf-rs-<version>-{Linux-x86_64,macOS-x86_64,macOS-arm64,Windows-x86_64}.tar.gz"
+            }

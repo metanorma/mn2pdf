@@ -1,0 +1,46 @@
+name: oracle-reference
+
+# Manual, reference-only regeneration of the frozen parity oracle artifacts
+# with the Java/Saxon/FOP implementation. Never part of the production path
+# and never triggered by the test or release workflows.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  oracle:
+    name: Regenerate frozen oracle artifacts (Java reference)
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+
+      - name: Install reference fonts via Fontist
+        run: |
+          gem install fontist
+          fontist update
+          fontist manifest install --confirm-license .github/mscorefonts.yml
+          fontist install --confirm-license "Cambria" "Noto Sans" "Carlito"
+
+      - name: Build Java reference and regenerate oracle artifacts
+        run: |
+          make java-reference
+          make oracle
+
+      - name: Upload regenerated oracle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: oracle-corpus-regenerated
+          path: oracle/corpus/
