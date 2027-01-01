@@ -31,8 +31,7 @@ jobs:
         run: |
           gem install fontist
           fontist update
-          fontist manifest install --confirm-license .github/mscorefonts.yml
-          fontist install --confirm-license "Cambria" "Noto Sans" "Carlito"
+          fontist install --confirm-license "Cambria" "Noto Sans" "Noto Serif" "Jost" "Carlito"
 
       - name: Build Java reference and regenerate oracle artifacts
         run: |
