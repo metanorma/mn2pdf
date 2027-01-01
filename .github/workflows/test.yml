@@ -33,8 +33,7 @@ jobs:
         run: |
           gem install fontist
           fontist update
-          fontist manifest install --confirm-license .github/mscorefonts.yml
-          fontist install --confirm-license "Cambria" "Noto Sans" "Carlito"
+          fontist install --confirm-license "Cambria" "Noto Sans" "Noto Serif" "Jost" "Carlito"
 
       - name: Run backend unit/CLI tests and frozen-oracle parity gates
         run: cargo test --release --manifest-path backend-rs/Cargo.toml --locked -- --nocapture
