@@ -2,15 +2,56 @@
 
 image:https://github.com/metanorma/mn2pdf/workflows/test/badge.svg["Build Status", link="https://github.com/metanorma/mn2pdf/actions?workflow=test"]
 
+== Production backend: Arrolio Rust (mn2pdf#503)
+
+Production PDF generation runs on the Arrolio Rust stack (moxml/leptris XSLT
+and Arrolio XSL-FO layout + eikogram PDF); no JVM, Saxon or Apache FOP is
+invoked. Build and test the backend with:
+
+[source,sh]
+----
+make all     # cargo build --release --manifest-path backend-rs/Cargo.toml --locked
+make test    # backend unit/CLI tests + frozen-oracle parity gates
+----
+
+Usage:
+
+[source,sh]
+----
+backend-rs/target/release/mn2pdf-rs --xml-file <XML-File> --xsl-file <XSLT-File> --pdf-file <Output-PDF> [--param name=value]...
+----
+
+The CLI accepts the Java entry point's non-CSA flags (`--xml-file`, `--xsl-file`,
+`--pdf-file`, `--param`, `--font-path`, `--font-manifest`, `--debug`,
+`--skip-pdf-generation`, `--version`) and adds `--profile`, `--page-master`
+(default `document:right`) and `--base-dir`. Java-only CSA features
+(encryption, portfolio, certification, xsl override merge, split-by-language,
+syntax highlighting) are rejected with exit code 2 rather than simulated.
+
+Frozen Java/Saxon/FOP oracle artifacts for EVS, OIML and IALA live under
+`oracle/corpus/`; `backend-rs/tests/parity.rs` gates the Rust backend against
+them (structural XSL-FO similarity >= 99%, PDF paragraph similarity >= 68.92%,
+page count). See `docs/arrolio-backend.md` for the pipeline, migration,
+rollback and CI/packaging details, and `oracle/README.md` for oracle
+regeneration.
+
+== Java reference implementation (reference only)
+
+The Java/Saxon/FOP implementation, its XSL resources and the Maven build remain
+in the repository as the parity oracle and rollback path. Production tests and
+releases do not invoke Java; reference builds are `make java-reference`,
+`make java-reference-test` and `make oracle` (or the manual
+`oracle-reference` workflow).
+
 == Installing Build Tools
 
 You will need the `maven` build tool and `make`.
 
 * https://www.baeldung.com/install-maven-on-windows-linux-mac[How to install Maven on Windows, Linux, Mac]
 
-== Java Requirements
+== Java Requirements (reference build only)
 
-You will need the Java Development Kit (JDK) version 8, Update 241 (8u241) or higher.
+Only needed for the preserved Java reference implementation (`make java-reference`, `make oracle`). You will need the Java Development Kit (JDK) version 8, Update 241 (8u241) or higher.
 
 
 == Usage

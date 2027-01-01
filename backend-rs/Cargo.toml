@@ -1,0 +1,25 @@
+[package]
+name = "mn2pdf-rs"
+version = "2.85.0"
+edition = "2021"
+rust-version = "1.95"
+license = "BSD-2-Clause"
+description = "Metanorma XML to PDF converter — Arrolio Rust backend (XSLT via moxml/leptris, XSL-FO layout and PDF via Arrolio)"
+repository = "https://github.com/metanorma/mn2pdf"
+publish = false
+
+[[bin]]
+name = "mn2pdf-rs"
+path = "src/main.rs"
+
+[lib]
+name = "mn2pdf_rs"
+path = "src/lib.rs"
+
+[dependencies]
+arrolio = { version = "0.1.30", features = ["vendored"] }
+moxml = { version = "0.1.29", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true

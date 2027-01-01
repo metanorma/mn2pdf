@@ -1,0 +1,14 @@
+{
+  "captured_at": "2027-01-02",
+  "flavor": "iala",
+  "min_fo_similarity": 0.99,
+  "min_similarity": 0.6892,
+  "pages": 15,
+  "sha256": {
+    "document.presentation.xml": "0b66631b9d7efbf5437b20052fd86e369c0d7fcff09044673198782de8c26bd1",
+    "reference.fo": "cf174ae5c4670f8396a03f89f3fabbe4a9d408f0b25506dea34472486faf1f26",
+    "reference.pdf": "ffd16317284f9235a5cb7ff157c471d72b5e699c47f2dc50777e2df8d499886f",
+    "stylesheet.xsl": "0c245df05b89c321ce3f243fafaedeba50bc82060d73fd5c6167173011ad30a3"
+  },
+  "source": "Frozen mn2pdf Java FOP/Saxon reference output (non-CSA flavor corpus snapshot); reference.fo is the Java transform reference, reference.pdf is the Java FOP PDF."
+}
