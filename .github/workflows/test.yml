@@ -33,7 +33,12 @@ jobs:
         run: |
           gem install fontist
           fontist update
-          fontist install --confirm-license "Cambria" "Noto Sans" "Noto Serif" "Jost" "Carlito"
+          fontist install --confirm-license "Cambria" "Arial" "Times New Roman" "Noto Sans" "Noto Serif" "Jost" "Carlito"
+          # arrolio 0.1.31 only indexes .ttf files; extract the Cambria and
+          # Cambria Math faces from cambria.ttc until the TTC scanner ships.
+          ttc="$(find "$HOME/.fontist/fonts" -name 'cambria.ttc' | head -n 1)"
+          fontist convert extract "$ttc" --index=0
+          fontist convert extract "$ttc" --index=1
 
       - name: Run backend unit/CLI tests and frozen-oracle parity gates
         run: cargo test --release --manifest-path backend-rs/Cargo.toml --locked -- --nocapture
